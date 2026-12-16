@@ -5,23 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prayer Times · Greenwood Village</title>
 <style>
-  body { margin: 0; background: #0b1a14; color: #f2efe6; font-family: system-ui, sans-serif;
-         display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
-  h1 { font-weight: 400; font-size: 2.4vw; margin: 0 0 .3em; color: #c9b98a; }
-  #clock { font-size: 5vw; margin-bottom: .4em; }
-  table { border-collapse: collapse; font-size: 3vw; }
-  td { padding: .25em 1.2em; }
+  :root { --gold: #e3c27a; --ink: #f6f1e4; --muted: #b9b2a0; }
+  html, body { margin: 0; height: 100%; }
+  html { background: #0b1220; }
+  body { color: var(--ink); font-family: system-ui, sans-serif; overflow: hidden; }
+  body::before, body::after { content: ""; position: fixed; inset: 0; }
+  /* Sultan Omar Ali Saifuddien Mosque, Brunei. CC0, Wikimedia Commons. Mirrored so the dome sits right of the text. */
+  body::before { z-index: -2; background: url("background.jpg") center 60% / cover no-repeat; transform: scaleX(-1); }
+  body::after {
+    z-index: -1;
+    background:
+      linear-gradient(90deg, rgba(6, 10, 20, .9) 0%, rgba(6, 10, 20, .7) 36%, rgba(6, 10, 20, .1) 60%, rgba(6, 10, 20, 0) 100%),
+      linear-gradient(0deg, rgba(6, 10, 20, .9) 0%, rgba(6, 10, 20, 0) 32%);
+  }
+  main { position: absolute; left: 5vw; top: 6vh; bottom: 6vh; width: 34vw; display: flex; flex-direction: column; }
+  .place { font-size: 1.1vw; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); }
+  #clock { font-size: 7.5vw; font-weight: 200; line-height: 1; margin: .15em 0 .1em; font-variant-numeric: tabular-nums; }
+  #dates { font-size: 1.35vw; color: var(--muted); }
+  #dates b { color: var(--ink); font-weight: 500; }
+  #countdown { margin: 3.5vh 0 2.5vh; font-size: 1.6vw; }
+  #countdown strong { color: var(--gold); font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: 2.1vw; }
+  td { padding: .42em .6em; border-bottom: 1px solid rgba(227, 194, 122, .18); }
   td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-  tr.next { background: #1f3d2f; color: #fff; }
-  #reminder { max-width: 70vw; margin-top: 1.5em; font-size: 1.8vw; text-align: center; line-height: 1.4; }
-  #reminder cite { display: block; margin-top: .4em; color: #c9b98a; font-style: normal; font-size: 1.4vw; }
-  #status { position: fixed; bottom: 1vw; right: 1vw; font-size: 1vw; color: #6c7d74; }
+  tr.sunrise td { color: var(--muted); font-size: .8em; }
+  tr.next td { background: rgba(227, 194, 122, .16); color: #fff; font-weight: 600; }
+  tr.next td:first-child { box-shadow: inset .3vw 0 0 var(--gold); }
+  #reminder {
+    position: absolute; right: 5vw; bottom: 7vh; width: 44vw; text-align: right;
+    font-size: 1.75vw; line-height: 1.45; text-shadow: 0 2px 12px rgba(0, 0, 0, .8);
+  }
+  #reminder cite { display: block; margin-top: .5em; color: var(--gold); font-style: normal; font-size: .75em; letter-spacing: .05em; }
+  #status { position: absolute; left: 5vw; bottom: 2vh; font-size: .9vw; color: var(--muted); }
 </style>
 </head>
 <body>
-<h1>Greenwood Village · ISNA · Asr Shafi'i</h1>
-<div id="clock"></div>
-<table id="times"></table>
+<main>
+  <div class="place">Greenwood Village · ISNA · Asr Shafi'i</div>
+  <div id="clock"></div>
+  <div id="dates"></div>
+  <div id="countdown"></div>
+  <table id="times"></table>
+</main>
 <div id="reminder"></div>
 <div id="status"></div>
 <script>
@@ -29,7 +54,7 @@
 const LAT = 39.6172, LNG = -104.9508;
 const NAMES = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
 
-// Every entry sourced; verify numbering on quran.com / sunnah.com before relying on it.
+// Every entry checked against the hadith-api dataset (Bukhari numbers, Muslim by Abd al-Baqi numbering).
 const REMINDERS = [
   ["Indeed, with hardship comes ease.", "Quran 94:6"],
   ["So remember Me; I will remember you.", "Quran 2:152"],
@@ -53,6 +78,9 @@ const to12h = (hhmm) => {
   const [hours, minutes] = hhmm.split(":").map(Number);
   return `${(hours % 12) || 12}:${pad(minutes)} ${hours < 12 ? "AM" : "PM"}`;
 };
+const minutesOf = (hhmm) => { const [hours, minutes] = hhmm.split(":").map(Number); return hours * 60 + minutes; };
+// Aladhan returns "05:53 (MST)": keep only HH:MM.
+const timesOf = (day) => NAMES.map((name) => [name, day.timings[name].slice(0, 5)]);
 
 async function loadMonth(now) {
   const key = `times-${now.getFullYear()}-${now.getMonth() + 1}`;
@@ -73,13 +101,33 @@ async function render() {
     now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   try {
     const days = await loadMonth(now);
-    const timings = days[now.getDate() - 1].timings;
-    // Aladhan returns "05:53 (MST)": keep only HH:MM.
-    const today = NAMES.map((name) => [name, timings[name].slice(0, 5)]);
-    const nowHHMM = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    const nextIndex = today.findIndex(([name, time]) => name !== "Sunrise" && time > nowHHMM);
-    document.getElementById("times").innerHTML = today.map(([name, time], index) =>
-      `<tr class="${index === nextIndex ? "next" : ""}"><td>${name}</td><td>${to12h(time)}</td></tr>`).join("");
+    const day = days[now.getDate() - 1];
+    const today = timesOf(day);
+    const hijri = day.date.hijri;
+    document.getElementById("dates").innerHTML =
+      `<b>${hijri.day} ${hijri.month.en} ${hijri.year} AH</b> · ` +
+      now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    let nextIndex = today.findIndex(([name, time]) => name !== "Sunrise" && minutesOf(time) > nowMinutes);
+    let nextName, minutesLeft;
+    if (nextIndex >= 0) {
+      [nextName] = today[nextIndex];
+      minutesLeft = minutesOf(today[nextIndex][1]) - nowMinutes;
+    } else {
+      // After Isha: count down to tomorrow's Fajr (today's Fajr if tomorrow is next month).
+      const tomorrow = days[now.getDate()] || day;
+      nextName = "Fajr";
+      minutesLeft = minutesOf(timesOf(tomorrow)[0][1]) + 1440 - nowMinutes;
+    }
+    const hoursLeft = Math.floor(minutesLeft / 60);
+    document.getElementById("countdown").innerHTML =
+      `<strong>${nextName}</strong> in ${hoursLeft ? `${hoursLeft}h ` : ""}${minutesLeft % 60}m`;
+
+    document.getElementById("times").innerHTML = today.map(([name, time], index) => {
+      const classes = [index === nextIndex ? "next" : "", name === "Sunrise" ? "sunrise" : ""].join(" ").trim();
+      return `<tr class="${classes}"><td>${name}</td><td>${to12h(time)}</td></tr>`;
+    }).join("");
     document.getElementById("status").textContent = "";
   } catch (error) {
     document.getElementById("status").textContent = `Could not load times: ${error.message}`;
