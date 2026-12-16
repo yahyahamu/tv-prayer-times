@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prayer Times · Greenwood Village</title>
+<style>
+  body { margin: 0; background: #0b1a14; color: #f2efe6; font-family: system-ui, sans-serif;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+  h1 { font-weight: 400; font-size: 2.4vw; margin: 0 0 .3em; color: #c9b98a; }
+  #clock { font-size: 5vw; margin-bottom: .4em; }
+  table { border-collapse: collapse; font-size: 3vw; }
+  td { padding: .25em 1.2em; }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.next { background: #1f3d2f; color: #fff; }
+  #reminder { max-width: 70vw; margin-top: 1.5em; font-size: 1.8vw; text-align: center; line-height: 1.4; }
+  #reminder cite { display: block; margin-top: .4em; color: #c9b98a; font-style: normal; font-size: 1.4vw; }
+  #status { position: fixed; bottom: 1vw; right: 1vw; font-size: 1vw; color: #6c7d74; }
+</style>
+</head>
+<body>
+<h1>Greenwood Village · ISNA · Asr Shafi'i</h1>
+<div id="clock"></div>
+<table id="times"></table>
+<div id="reminder"></div>
+<div id="status"></div>
+<script>
+// Aladhan API, ISNA (method=2), Shafi'i Asr (school=0), Greenwood Village, CO
+const LAT = 39.6172, LNG = -104.9508;
+const NAMES = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
+
+// Every entry sourced; verify numbering on quran.com / sunnah.com before relying on it.
+const REMINDERS = [
+  ["Indeed, with hardship comes ease.", "Quran 94:6"],
+  ["So remember Me; I will remember you.", "Quran 2:152"],
+  ["Allah does not burden a soul beyond that it can bear.", "Quran 2:286"],
+  ["Verily, in the remembrance of Allah do hearts find rest.", "Quran 13:28"],
+  ["Call upon Me; I will respond to you.", "Quran 40:60"],
+  ["And whoever relies upon Allah, then He is sufficient for him.", "Quran 65:3"],
+  ["Actions are only by intentions, and every person will have only what they intended.", "Sahih al-Bukhari 1, Sahih Muslim 1907"],
+  ["The most beloved deeds to Allah are those done consistently, even if they are small.", "Sahih al-Bukhari 6464, Sahih Muslim 783"],
+  ["None of you truly believes until he loves for his brother what he loves for himself.", "Sahih al-Bukhari 13, Sahih Muslim 45"],
+  ["Whoever believes in Allah and the Last Day, let him speak good or remain silent.", "Sahih al-Bukhari 6018, Sahih Muslim 47"],
+  ["The strong one is not the one who overpowers others, but the one who controls himself when angry.", "Sahih al-Bukhari 6114, Sahih Muslim 2609"],
+  ["The best of you are those who learn the Quran and teach it.", "Sahih al-Bukhari 5027"],
+  ["Two words light on the tongue, heavy on the scale, beloved to the Most Merciful: SubhanAllahi wa bihamdihi, SubhanAllahil-'Adheem.", "Sahih al-Bukhari 6406, Sahih Muslim 2694"],
+  ["After each prayer: SubhanAllah 33, Alhamdulillah 33, Allahu Akbar 33, then La ilaha illallah wahdahu la sharika lah...", "Sahih Muslim 597"],
+  ["Recite Ayat al-Kursi before you sleep: a guardian from Allah stays with you until morning.", "Sahih al-Bukhari 2311"],
+];
+
+const pad = (n) => String(n).padStart(2, "0");
+const to12h = (hhmm) => {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  return `${(hours % 12) || 12}:${pad(minutes)} ${hours < 12 ? "AM" : "PM"}`;
+};
+
+async function loadMonth(now) {
+  const key = `times-${now.getFullYear()}-${now.getMonth() + 1}`;
+  const cached = localStorage.getItem(key);
+  if (cached) return JSON.parse(cached);
+  const url = `https://api.aladhan.com/v1/calendar/${now.getFullYear()}/${now.getMonth() + 1}` +
+              `?latitude=${LAT}&longitude=${LNG}&method=2&school=0`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Aladhan ${response.status}`);
+  const days = (await response.json()).data;
+  localStorage.setItem(key, JSON.stringify(days));
+  return days;
+}
+
+async function render() {
+  const now = new Date();
+  document.getElementById("clock").textContent =
+    now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  try {
+    const days = await loadMonth(now);
+    const timings = days[now.getDate() - 1].timings;
+    // Aladhan returns "05:53 (MST)": keep only HH:MM.
+    const today = NAMES.map((name) => [name, timings[name].slice(0, 5)]);
+    const nowHHMM = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const nextIndex = today.findIndex(([name, time]) => name !== "Sunrise" && time > nowHHMM);
+    document.getElementById("times").innerHTML = today.map(([name, time], index) =>
+      `<tr class="${index === nextIndex ? "next" : ""}"><td>${name}</td><td>${to12h(time)}</td></tr>`).join("");
+    document.getElementById("status").textContent = "";
+  } catch (error) {
+    document.getElementById("status").textContent = `Could not load times: ${error.message}`;
+  }
+  const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+  const [text, source] = REMINDERS[dayOfYear % REMINDERS.length];
+  document.getElementById("reminder").innerHTML = `${text}<cite>${source}</cite>`;
+}
+
+render();
+setInterval(render, 30000);
+</script>
+</body>
+</html>
